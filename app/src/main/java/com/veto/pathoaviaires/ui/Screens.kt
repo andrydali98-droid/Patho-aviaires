@@ -35,7 +35,8 @@ import java.io.File
 @Composable
 fun MainAppScreen(viewModel: PathoViewModel) {
     var currentTab by remember { mutableIntStateOf(0) }
-    var showAddSigneDialog by remember { mutableStateOf(false) }
+    var editingSigneItem by remember { mutableStateOf<SigneAvecVariants?>(null) }
+    var showSigneDialog by remember { mutableStateOf(false) }
     var editingVariantId by remember { mutableStateOf<Long?>(null) }
     var showVariantEditor by remember { mutableStateOf(false) }
     var preselectedSigneForNewVariant by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -48,7 +49,6 @@ fun MainAppScreen(viewModel: PathoViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // Écran détail d'un variant
     if (viewingVariantId != null) {
         val item = variantsAvecSignes.find { it.variant.id == viewingVariantId }
         if (item != null) {
@@ -69,7 +69,6 @@ fun MainAppScreen(viewModel: PathoViewModel) {
         }
     }
 
-    // Écran création / approfondissement d'un variant
     if (showVariantEditor) {
         val existing = variantsAvecSignes.find { it.variant.id == editingVariantId }
         VariantEditorScreen(
@@ -163,7 +162,8 @@ fun MainAppScreen(viewModel: PathoViewModel) {
             FloatingActionButton(
                 onClick = {
                     if (currentTab == 1) {
-                        showAddSigneDialog = true
+                        editingSigneItem = null
+                        showSigneDialog = true
                     } else {
                         editingVariantId = null
                         preselectedSigneForNewVariant = selectedSigneIds
@@ -194,7 +194,14 @@ fun MainAppScreen(viewModel: PathoViewModel) {
                 1 -> SignesCatalogTab(
                     signesAvecVariants = signesAvecVariants,
                     allMedia = allMedia,
-                    onAddSigne = { showAddSigneDialog = true },
+                    onAddSigne = {
+                        editingSigneItem = null
+                        showSigneDialog = true
+                    },
+                    onEditSigne = { item ->
+                        editingSigneItem = item
+                        showSigneDialog = true
+                    },
                     onDeleteSigne = { viewModel.deleteSigne(it) },
                     onAddVariantForSigne = { sId ->
                         editingVariantId = null
@@ -216,12 +223,33 @@ fun MainAppScreen(viewModel: PathoViewModel) {
         }
     }
 
-    if (showAddSigneDialog) {
-        AddSigneDialog(
-            onDismiss = { showAddSigneDialog = false },
-            onSave = { nom, cat, desc, photos ->
-                viewModel.saveSigne(nom = nom, categorie = cat, description = desc, photoUris = photos)
-                showAddSigneDialog = false
+    if (showSigneDialog) {
+        val currentSigne = editingSigneItem?.signe
+        val existingSigneMedia = if (currentSigne != null) {
+            allMedia.filter { it.ownerType == "SIGNE" && it.ownerId == currentSigne.id }
+        } else {
+            emptyList()
+        }
+        SigneEditorDialog(
+            existingSigne = currentSigne,
+            existingMedia = existingSigneMedia,
+            onDismiss = {
+                showSigneDialog = false
+                editingSigneItem = null
+            },
+            onSave = { nom, cat, desc, newPhotos ->
+                viewModel.saveSigne(
+                    id = currentSigne?.id ?: 0L,
+                    nom = nom,
+                    categorie = cat,
+                    description = desc,
+                    photoUris = newPhotos
+                )
+                showSigneDialog = false
+                editingSigneItem = null
+            },
+            onDeleteMedia = { media ->
+                viewModel.deleteMedia(media)
             }
         )
     }
@@ -240,7 +268,6 @@ fun DiagnosticMultiSignesTab(
 ) {
     var searchQuery by remember { mutableStateOf("") }
 
-    // Filtrage et classement des variants par nombre de signes concordants
     val matchedVariants = remember(variantsAvecSignes, selectedSigneIds) {
         if (selectedSigneIds.isEmpty()) {
             variantsAvecSignes.map { Pair(it, 0) }
@@ -381,6 +408,7 @@ fun SignesCatalogTab(
     signesAvecVariants: List<SigneAvecVariants>,
     allMedia: List<MediaAttachment>,
     onAddSigne: () -> Unit,
+    onEditSigne: (SigneAvecVariants) -> Unit,
     onDeleteSigne: (SigneAppel) -> Unit,
     onAddVariantForSigne: (Long) -> Unit,
     onOpenVariant: (Long) -> Unit
@@ -415,8 +443,13 @@ fun SignesCatalogTab(
                             Text(item.signe.nom, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text("Catégorie : ${item.signe.categorie}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }
-                        IconButton(onClick = { onDeleteSigne(item.signe) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Supprimer", tint = Color.Gray)
+                        Row {
+                            IconButton(onClick = { onEditSigne(item) }) {
+                                Icon(Icons.Default.Edit, contentDescription = "Modifier / Ajouter photos")
+                            }
+                            IconButton(onClick = { onDeleteSigne(item.signe) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Supprimer", tint = Color.Gray)
+                            }
                         }
                     }
                     if (item.signe.description.isNotBlank()) {
@@ -785,26 +818,32 @@ fun VariantEditorScreen(
 }
 
 @Composable
-fun AddSigneDialog(
+fun SigneEditorDialog(
+    existingSigne: SigneAppel?,
+    existingMedia: List<MediaAttachment>,
     onDismiss: () -> Unit,
-    onSave: (String, String, String, List<Uri>) -> Unit
+    onSave: (String, String, String, List<Uri>) -> Unit,
+    onDeleteMedia: (MediaAttachment) -> Unit
 ) {
-    var nom by remember { mutableStateOf("") }
-    var categorie by remember { mutableStateOf("Respiratoire") }
-    var description by remember { mutableStateOf("") }
-    var photos by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var nom by remember(existingSigne?.id) { mutableStateOf(existingSigne?.nom ?: "") }
+    var categorie by remember(existingSigne?.id) { mutableStateOf(existingSigne?.categorie ?: "Respiratoire") }
+    var description by remember(existingSigne?.id) { mutableStateOf(existingSigne?.description ?: "") }
+    var newPhotos by remember(existingSigne?.id) { mutableStateOf<List<Uri>>(emptyList()) }
 
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
     ) { uris ->
-        photos = photos + uris
+        newPhotos = newPhotos + uris
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Nouveau Signe d'appel") },
+        title = { Text(if (existingSigne == null) "Nouveau Signe d'appel" else "Modifier le Signe d'appel") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
                     value = nom,
                     onValueChange = { nom = it },
@@ -827,17 +866,53 @@ fun AddSigneDialog(
                     onClick = { galleryLauncher.launch("image/*") },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Default.PhotoCamera, contentDescription = null)
+                    Icon(Icons.Default.AddPhotoAlternate, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Photos (${photos.size})")
+                    Text("Ajouter des photos (${newPhotos.size})")
+                }
+                if (existingMedia.isNotEmpty() || newPhotos.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(existingMedia) { media ->
+                            Box {
+                                AsyncImage(
+                                    model = File(media.filePath),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(8.dp))
+                                )
+                                IconButton(
+                                    onClick = { onDeleteMedia(media) },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(22.dp)
+                                        .background(Color.Black.copy(alpha = 0.6f))
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Supprimer photo",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                        }
+                        items(newPhotos) { uri ->
+                            AsyncImage(
+                                model = uri,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(72.dp).clip(RoundedCornerShape(8.dp))
+                            )
+                        }
+                    }
                 }
             }
         },
         confirmButton = {
             Button(
-                onClick = { if (nom.isNotBlank()) onSave(nom, categorie, description, photos) }
+                onClick = { if (nom.isNotBlank()) onSave(nom, categorie, description, newPhotos) }
             ) {
-                Text("Créer")
+                Text(if (existingSigne == null) "Créer" else "Enregistrer")
             }
         },
         dismissButton = {
