@@ -42,7 +42,6 @@ abstract class AppDatabase : RoomDatabase() {
             INSTANCE?.let { database ->
                 CoroutineScope(Dispatchers.IO).launch {
                     val dao = database.pathoDao()
-                    // Exemples de départ modifiables/supprimables
                     val sResp = dao.insertSigne(
                         SigneAppel(
                             nom = "Râles trachéaux et jetage",
@@ -71,9 +70,7 @@ abstract class AppDatabase : RoomDatabase() {
                             etiologieProbable = "Coronavirus aviaire (IBV)",
                             ageCible = "Tous âges (critique en ponte)",
                             lesionsNecropsie = "Trachéite catarrhale, bouchons caséeux à la bifurcation trachéale, atrophie oviducte.",
-                            recommandations = "1. Vérifier la température du bâtiment et la ventilation (ammoniac).
-2. Prélever écouvillons trachéaux pour PCR/sérologie.
-3. Renforcer biosécurité.",
+                            recommandations = "1. Vérifier la température du bâtiment et la ventilation (ammoniac).\n2. Prélever écouvillons trachéaux pour PCR/sérologie.\n3. Renforcer biosécurité.",
                             traitements = "Pas de traitement antiviral spécifique. Soutien : mucolytiques (bromhexine), vitamines A/D3/E, antibiothérapie de couverture uniquement si surinfection E. coli.",
                             sourceReference = "Exemple initial - À enrichir selon vos livres et cas terrain"
                         )
